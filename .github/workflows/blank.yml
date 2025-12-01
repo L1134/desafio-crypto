@@ -1,0 +1,331 @@
+// src/App.tsx
+// Versão didática: 3 níveis (Iniciante, Intermediário, Avançado)
+// Autor: Laurier Oliveira
+
+import { useEffect, useState } from 'react'
+
+type Puzzle = {
+  id: string
+  title: string
+  ciphertext: string
+  type: 'caesar' | 'hex' | 'base64' | 'xor' | 'transpose' | 'rsa'
+  answer: string
+  hints: string[]
+}
+
+const WIKI_CAESAR = 'https://pt.wikipedia.org/wiki/Cifra_de_C%C3%A9sar'
+
+function hexToAscii(hex: string) {
+  try {
+    let out = ''
+    for (let i = 0; i < hex.length; i += 2) out += String.fromCharCode(parseInt(hex.substr(i, 2), 16))
+    return out
+  } catch {
+    return ''
+  }
+}
+
+function base64ToAscii(b64: string) {
+  try {
+    return atob(b64)
+  } catch {
+    return ''
+  }
+}
+
+function caesarDecode(text: string, shift: number) {
+  return text.replace(/[A-Za-z]/g, (ch) => {
+    const base = ch <= 'Z' ? 65 : 97
+    return String.fromCharCode(((ch.charCodeAt(0) - base - shift + 26) % 26) + base)
+  })
+}
+
+function xorDecode(hexCipher: string, key: string) {
+  try {
+    const bytes: number[] = []
+    for (let i = 0; i < hexCipher.length; i += 2) bytes.push(parseInt(hexCipher.substr(i, 2), 16))
+    const keyBytes = Array.from(key).map((c) => c.charCodeAt(0))
+    return bytes.map((b, i) => String.fromCharCode(b ^ keyBytes[i % keyBytes.length])).join('')
+  } catch {
+    return ''
+  }
+}
+
+function normalize(s: string) {
+  return s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().trim()
+}
+
+const BEGINNER: Puzzle[] = [
+  {
+    id: 'b1',
+    title: 'Hex simples',
+    ciphertext: '48656c6c6f',
+    type: 'hex',
+    answer: 'hello',
+    hints: [
+      'Cada par de dígitos hex representa um caractere.',
+      'Separe em pares: 48 65 6c 6c 6f.',
+      '48 = H, 65 = e — combine para formar a palavra.'
+    ]
+  },
+  {
+    id: 'b2',
+    title: 'Base64 curto',
+    ciphertext: 'VGVzdA==',
+    type: 'base64',
+    answer: 'test',
+    hints: [
+      'Base64 frequentemente termina com = como padding.',
+      'Use um decodificador Base64.',
+      'No Console do navegador: atob("VGVzdA==")'
+    ]
+  },
+  {
+    id: 'b3',
+    title: 'César (deslocamento pequeno)',
+    ciphertext: 'Khoor',
+    type: 'caesar',
+    answer: 'hello',
+    hints: [
+      'Cifra de César desloca letras por N posições.',
+      'Tente deslocamento 1, 2 ou 3.',
+      `Saiba mais: ${WIKI_CAESAR}`
+    ]
+  }
+]
+
+const INTERMEDIATE: Puzzle[] = [
+  {
+    id: 'i1',
+    title: 'Hex com espaço',
+    ciphertext: '48656c6c6f2c20776f726c6421',
+    type: 'hex',
+    answer: 'hello, world!',
+    hints: [
+      'Lembre que 0x20 é espaço.',
+      'Decodifique em pares e leia a frase.',
+      'Use conversores online para checar.'
+    ]
+  },
+  {
+    id: 'i2',
+    title: 'César - descobrir shift',
+    ciphertext: 'Uifsf jt b tfdsfu nfttbhf',
+    type: 'caesar',
+    answer: 'there is a secret message',
+    hints: [
+      'Tente aplicar shifts e procurar palavras legíveis.',
+      'Caracteres não-alfabéticos permanecem iguais.',
+      `Mais contexto: ${WIKI_CAESAR}`
+    ]
+  },
+  {
+    id: 'i3',
+    title: 'Base64 frase',
+    ciphertext: 'SGVsbG8sIGNvcHk=',
+    type: 'base64',
+    answer: 'hello, copy',
+    hints: [
+      'Decodifique Base64 para obter uma frase curta.',
+      'Verifique espaços e pontuação.',
+      'Tente no console: atob("SGVsbG8sIGNvcHk=")'
+    ]
+  }
+]
+
+const ADVANCED: Puzzle[] = [
+  {
+    id: 'a1',
+    title: 'XOR com chave curta',
+    ciphertext: '0b0a0f0d',
+    type: 'xor',
+    answer: 'k:!', // placeholder educational: expects format key:plaintext
+    hints: [
+      'XOR combina bytes do texto com bytes da chave.',
+      "Formato educativo aceito: 'chave:plaintext' (ex: a:hi).",
+      'Comece testando chaves curtas de 1-3 caracteres.'
+    ]
+  },
+  {
+    id: 'a2',
+    title: 'Transposição colunar (simples)',
+    ciphertext: 'HWeolrllod',
+    type: 'transpose',
+    answer: 'helloworld',
+    hints: [
+      'Transposição reordena caracteres sem substituição.',
+      'Tente imaginar a mensagem escrita em colunas e lida por linhas.',
+      'Teste pequenas quantidades de colunas (2..6).'
+    ]
+  },
+  {
+    id: 'a3',
+    title: 'RSA pedagógico',
+    ciphertext: '[ 14 ]',
+    type: 'rsa',
+    answer: 'n',
+    hints: [
+      'Formato aceito: d:char (ex: 53:a) para testar a operação modular.',
+      'Este RSA é simplificado apenas para aprendizado.',
+      'Experimente valores pequenos de d e veja o resultado.'
+    ]
+  }
+]
+
+const ALL_LEVELS = [
+  { name: 'Iniciante', puzzles: BEGINNER },
+  { name: 'Intermediário', puzzles: INTERMEDIATE },
+  { name: 'Avançado', puzzles: ADVANCED }
+]
+
+export default function App(): JSX.Element {
+  const [stage, setStage] = useState(0)
+  const [puzzleIndex, setPuzzleIndex] = useState(0)
+  const [input, setInput] = useState('')
+  const [feedback, setFeedback] = useState<string | null>(null)
+  const [hintsUsed, setHintsUsed] = useState(0)
+  const [revealedHints, setRevealedHints] = useState<string[]>([])
+  const [score, setScore] = useState(0)
+
+  useEffect(() => {
+    setInput('')
+    setFeedback(null)
+    setHintsUsed(0)
+    setRevealedHints([])
+  }, [stage, puzzleIndex])
+
+  const current = ALL_LEVELS[stage].puzzles[puzzleIndex]
+
+  function showHint() {
+    const next = current.hints[hintsUsed]
+    if (!next) return
+    setRevealedHints((r) => [...r, next])
+    setHintsUsed((h) => h + 1)
+    setScore((s) => Math.max(0, s - 1))
+  }
+
+  function columnarTransposeDecrypt(cipher: string, cols: number) {
+    const len = cipher.length
+    const rows = Math.ceil(len / cols)
+    const shortCols = cols * rows - len
+    const colsArr: string[] = new Array(cols).fill('')
+    let idx = 0
+    for (let c = 0; c < cols; c++) {
+      const thisColLen = rows - (c >= cols - shortCols ? 1 : 0)
+      colsArr[c] = cipher.slice(idx, idx + thisColLen)
+      idx += thisColLen
+    }
+    let out = ''
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) out += colsArr[c][r] || ''
+    }
+    return out
+  }
+
+  function checkAnswer() {
+    setFeedback(null)
+    const norm = normalize(input)
+    switch (current.type) {
+      case 'hex': {
+        const dec = normalize(hexToAscii(current.ciphertext))
+        if (dec === norm) return onCorrect()
+        return setFeedback('Resposta incorreta — verifique a decodificação hex.')
+      }
+      case 'base64': {
+        const dec = normalize(base64ToAscii(current.ciphertext))
+        if (dec === norm) return onCorrect()
+        return setFeedback('Resposta incorreta — verifique a decodificação base64.')
+      }
+      case 'caesar': {
+        for (let s = 1; s < 26; s++) if (normalize(caesarDecode(current.ciphertext, s)) === norm) return onCorrect()
+        return setFeedback('Resposta incorreta — tente outro deslocamento.')
+      }
+      case 'xor': {
+        if (input.includes(':')) {
+          const [k, txt] = input.split(':').map((x) => x.trim())
+          if (normalize(xorDecode(current.ciphertext, k)) === normalize(txt)) return onCorrect()
+          return setFeedback('XOR: chave/texto não conferem.')
+        }
+        for (let k = 32; k < 127; k++) if (normalize(xorDecode(current.ciphertext, String.fromCharCode(k))) === norm) return onCorrect()
+        return setFeedback('XOR: não encontrado. Tente formato chave:texto.')
+      }
+      case 'transpose': {
+        for (let c = 2; c <= 6; c++) if (normalize(columnarTransposeDecrypt(current.ciphertext, c)) === norm) return onCorrect()
+        return setFeedback('Transposição: tente outro número de colunas.')
+      }
+      case 'rsa': {
+        if (input.includes(':')) {
+          const [dStr, txt] = input.split(':').map((x) => x.trim())
+          try {
+            const arr = JSON.parse(current.ciphertext) as number[]
+            const dec = (BigInt(arr[0]) ** BigInt(Number(dStr))) % BigInt(899)
+            if (String.fromCharCode(Number(dec)) === txt) return onCorrect()
+          } catch {}
+          return setFeedback('RSA: d fornecido não produziu o texto esperado.')
+        }
+        if (normalize(current.answer) === norm) return onCorrect()
+        return setFeedback('RSA: tente fornecer um d válido.')
+      }
+    }
+  }
+
+  function onCorrect() {
+    setFeedback('Correto — boa!')
+    setScore((s) => s + 10)
+    const puzzles = ALL_LEVELS[stage].puzzles
+    if (puzzleIndex + 1 < puzzles.length) setTimeout(() => setPuzzleIndex((i) => i + 1), 700)
+    else if (stage + 1 < ALL_LEVELS.length) setTimeout(() => { setStage((st) => st + 1); setPuzzleIndex(0) }, 700)
+    else setTimeout(() => setFeedback('Parabéns — completou todos os níveis!'), 700)
+  }
+
+  return (
+    <div style={{ minHeight: '100vh', padding: 20, background: 'linear-gradient(#021018,#07121a)', color: '#e6eef8' }}>
+      <div style={{ maxWidth: 900, margin: '0 auto' }}>
+        <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <div>
+            <h1 style={{ margin: 0 }}>🔐 Desafio de Criptografia — Laurier Oliveira</h1>
+            <div style={{ color: '#94a3b8' }}>{ALL_LEVELS[stage].name} • Puzzle {puzzleIndex + 1} / {ALL_LEVELS[stage].puzzles.length}</div>
+          </div>
+          <div style={{ textAlign: 'right' }}>
+            <div style={{ fontSize: 14 }}>Pontuação: <strong>{score}</strong></div>
+          </div>
+        </header>
+
+        <main style={{ marginTop: 18, background: 'rgba(255,255,255,0.02)', padding: 16, borderRadius: 12 }}>
+          <h2 style={{ marginTop: 0 }}>{current.title}</h2>
+          <p style={{ color: '#9fb0c6' }}>Dicas são progressivas e não revelam automaticamente a resposta completa.</p>
+
+          <div style={{ background: '#021821', padding: 12, borderRadius: 8, fontFamily: 'monospace', color: '#cfe8f5' }}>{current.ciphertext}</div>
+
+          <div style={{ marginTop: 12, display: 'flex', gap: 10 }}>
+            <input value={input} onChange={(e) => setInput(e.target.value)} placeholder="Digite a resposta (ou chave:texto)" style={{ flex: 1, padding: 10, borderRadius: 8, border: 'none' }} />
+            <button onClick={checkAnswer} style={{ padding: '10px 16px', borderRadius: 8 }}>Verificar</button>
+            <button onClick={() => { setInput(''); setFeedback(null); }} style={{ padding: '10px 16px', borderRadius: 8, background: '#254e5c' }}>Limpar</button>
+          </div>
+
+          <div style={{ marginTop: 12 }}>
+            <button onClick={showHint} style={{ background: '#3b7a9e', padding: '8px 12px', borderRadius: 8 }}>Pedir dica ({current.hints.length - hintsUsed} restantes)</button>
+            <a href={WIKI_CAESAR} target="_blank" rel="noreferrer" style={{ marginLeft: 12, color: '#9fd6ff' }}>Sobre a Cifra de César</a>
+          </div>
+
+          <div style={{ marginTop: 12 }}>
+            {revealedHints.map((h, i) => (
+              <div key={i} style={{ padding: 8, background: 'rgba(255,255,255,0.01)', borderRadius: 6, marginTop: 6 }}>{i + 1}. {h}</div>
+            ))}
+          </div>
+
+          {feedback && <div style={{ marginTop: 12, color: feedback.startsWith('Correto') ? '#10b981' : '#ff9b9b' }}>{feedback}</div>}
+
+          <footer style={{ marginTop: 20, display: 'flex', justifyContent: 'space-between', color: '#94a3b8' }}>
+            <div>Estágio: {ALL_LEVELS[stage].name}</div>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button onClick={() => { setStage((s) => Math.max(0, s - 1)); setPuzzleIndex(0); }}>Voltar nível</button>
+              <button onClick={() => { setStage((s) => Math.min(ALL_LEVELS.length - 1, s + 1)); setPuzzleIndex(0); }}>Avançar nível</button>
+            </div>
+          </footer>
+        </main>
+      </div>
+    </div>
+  )
+}
+
